@@ -125,6 +125,11 @@
   .setup-grid select[multiple] {
     min-height: 82px;
   }
+  .slot-grid {
+    display: grid;
+    gap: 8px;
+    margin-top: 5px;
+  }
   .checkbox-label {
     align-self: end;
     padding-bottom: 8px;
@@ -188,15 +193,19 @@
         </select>
       </label>
     </div>
-    <div id="team-fields" class="setup-grid">
-      <label>Your teammates
-        <select id="teammate-select" multiple></select>
-      </label>
-      <label>Opponent team
-        <select id="opponent-team-select" multiple></select>
-      </label>
+    <div id="team-fields">
+      <div class="setup-grid">
+        <div>
+          <label>Your teammates</label>
+          <div id="teammate-slots" class="slot-grid"></div>
+        </div>
+        <div>
+          <label>Opponent team</label>
+          <div id="opponent-team-slots" class="slot-grid"></div>
+        </div>
+      </div>
     </div>
-    <p id="roster-help" class="setup-note">Team roster picks use Ctrl/Cmd-click for multiple selections.</p>
+    <p id="roster-help" class="setup-note">Choose one fighter per slot. Each roster must use different fighters.</p>
     <div class="setup-grid">
       <label>AI difficulty
         <select id="difficulty-select">
@@ -457,8 +466,10 @@ const modeSelect = document.getElementById('mode-select');
 const opponentSelect = document.getElementById('opponent-select');
 const ffaCountSelect = document.getElementById('ffa-count-select');
 const teamSizeSelect = document.getElementById('team-size-select');
-const teammateSelect = document.getElementById('teammate-select');
-const opponentTeamSelect = document.getElementById('opponent-team-select');
+const teammateSlots = document.getElementById('teammate-slots');
+const opponentTeamSlots = document.getElementById('opponent-team-slots');
+let teammateSlotSelects = [];
+let opponentTeamSlotSelects = [];
 const difficultySelect = document.getElementById('difficulty-select');
 const adaptiveAI = document.getElementById('adaptive-ai');
 const opponentField = document.getElementById('opponent-field');
@@ -467,20 +478,42 @@ const teamSizeField = document.getElementById('team-size-field');
 const teamFields = document.getElementById('team-fields');
 const rosterHelp = document.getElementById('roster-help');
 
-function selectedOptions(select) {
-  return Array.from(select.selectedOptions).map(option => option.value);
+function rosterValues(selects) {
+  return selects.map(select => select.value);
 }
 
-function setSelectedOptions(select, values) {
-  for (const option of Array.from(select.options)) option.selected = values.includes(option.value);
+function rosterIsValid(selects, expected) {
+  const values = rosterValues(selects);
+  return values.length === expected && values.every(Boolean) && new Set(values).size === expected;
+}
+
+function makeRosterSelect(keys, selectedKey) {
+  const select = document.createElement('select');
+  select.className = 'roster-slot';
+  select.innerHTML = keys.map(key => `<option value="${key}">${CHARACTERS[key].name}</option>`).join('');
+  select.value = selectedKey || keys[0];
+  select.addEventListener('change', updateStartButton);
+  return select;
 }
 
 function defaultRosterSelections() {
   const keys = Object.keys(CHARACTERS).filter(key => key !== selectedChar);
   if (keys.length) opponentSelect.value = keys[0];
   const size = Number(teamSizeSelect.value);
-  setSelectedOptions(teammateSelect, keys.slice(0, size - 1));
-  setSelectedOptions(opponentTeamSelect, keys.slice(0, size));
+  teammateSlots.innerHTML = '';
+  opponentTeamSlots.innerHTML = '';
+  teammateSlotSelects = [];
+  opponentTeamSlotSelects = [];
+  for (let i = 0; i < size - 1; i++) {
+    const select = makeRosterSelect(keys, keys[i]);
+    teammateSlotSelects.push(select);
+    teammateSlots.appendChild(select);
+  }
+  for (let i = 0; i < size; i++) {
+    const select = makeRosterSelect(keys, keys[i]);
+    opponentTeamSlotSelects.push(select);
+    opponentTeamSlots.appendChild(select);
+  }
 }
 
 function updateStartButton() {
@@ -488,8 +521,11 @@ function updateStartButton() {
   if (modeSelect.value === '1v1') valid = valid && Boolean(opponentSelect.value);
   if (modeSelect.value === 'team') {
     const size = Number(teamSizeSelect.value);
-    valid = valid && selectedOptions(teammateSelect).length === size - 1 &&
-      selectedOptions(opponentTeamSelect).length === size;
+    const teammatesValid = rosterIsValid(teammateSlotSelects, size - 1);
+    const opponentsValid = rosterIsValid(opponentTeamSlotSelects, size);
+    valid = valid && teammatesValid && opponentsValid;
+    rosterHelp.textContent = teammatesValid && opponentsValid ?
+      'Rosters ready.' : 'Choose a different fighter for each roster slot.';
   }
   startBtn.disabled = !valid;
 }
@@ -511,8 +547,8 @@ function readBattleConfig() {
     opponentChar: opponentSelect.value,
     ffaCount: Number(ffaCountSelect.value),
     teamSize: Number(teamSizeSelect.value),
-    teamMates: selectedOptions(teammateSelect),
-    opponentTeam: selectedOptions(opponentTeamSelect),
+    teamMates: rosterValues(teammateSlotSelects),
+    opponentTeam: rosterValues(opponentTeamSlotSelects),
     difficulty: difficultySelect.value,
     adaptive: adaptiveAI.checked,
     map: document.getElementById('map-select').value
@@ -546,16 +582,12 @@ function initCharSelect() {
   });
   const characterOptions = Object.entries(CHARACTERS).map(([key, char]) => `<option value="${key}">${char.name}</option>`).join('');
   opponentSelect.innerHTML = characterOptions;
-  teammateSelect.innerHTML = characterOptions;
-  opponentTeamSelect.innerHTML = characterOptions;
   modeSelect.addEventListener('change', updateSetupVisibility);
   teamSizeSelect.addEventListener('change', () => {
     defaultRosterSelections();
     updateSetupVisibility();
   });
   opponentSelect.addEventListener('change', updateStartButton);
-  teammateSelect.addEventListener('change', updateStartButton);
-  opponentTeamSelect.addEventListener('change', updateStartButton);
   updateSetupVisibility();
 }
 
@@ -662,6 +694,7 @@ class Fighter {
     this.stateDuration = 1;
     this.attackCooldown = 0;
     this.invincible = 0;
+    this.healLock = 0;
     this.comboCount = 0;
     this.animFrame = 0;
   }
@@ -682,6 +715,7 @@ class Fighter {
     }
     if (this.attackCooldown > 0) this.attackCooldown--;
     if (this.invincible > 0) this.invincible--;
+    if (this.healLock > 0) this.healLock--;
 
     this.x += this.vx;
 
@@ -770,7 +804,7 @@ class Fighter {
   special() {
     if (!this.canAct()) return;
     this.setState('special', 25);
-    this.attackCooldown = 60;
+    this.attackCooldown = this.char.special === 'heal' ? 120 : 60;
 
     switch (this.char.special) {
       case 'fireball':
@@ -869,15 +903,16 @@ class Fighter {
   }
 
   heal() {
-    this.health = Math.min(this.maxHealth, this.health + 20);
+    if (this.healLock > 0) return;
+    this.health = Math.min(this.maxHealth, this.health + 10);
     for (const ally of fighters) {
       if (ally !== this && !areEnemies(this, ally) && ally.health > 0 && Math.abs(ally.x - this.x) < 150) {
-        ally.health = Math.min(ally.maxHealth, ally.health + 10);
+        ally.health = Math.min(ally.maxHealth, ally.health + 5);
       }
     }
     for (const minion of minions) {
       if (minion.owner === this && minion.health > 0 && Math.abs(minion.x - this.x) < 150) {
-        minion.health = Math.min(minion.maxHealth, minion.health + 6);
+        minion.health = Math.min(minion.maxHealth, minion.health + 3);
       }
     }
     spawnParticles(this.x, this.y - 40, this.char.color, 12);
@@ -994,6 +1029,7 @@ class Fighter {
     this.health = Math.max(0, this.health - dmg);
     this.setState('hurt', 20);
     this.invincible = 30;
+    this.healLock = 90;
     this.vx = (attacker ? attacker.facing : 1) * 4;
     if (this.health <= 0 && gameState === 'fight') checkBattleEnd();
   }
