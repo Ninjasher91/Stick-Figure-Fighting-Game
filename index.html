@@ -135,7 +135,7 @@
     </div>
     <button class="btn" id="start-btn" disabled>FIGHT!</button>
     <p style="margin-top:15px; font-size:12px; color:#666;">
-      P1: A/D move · W jump · S crouch · F punch · G kick · H special<br>
+      P1: A/D move · W jump · S crouch · F/G attack · H special<br>
       First to 2 rounds wins
     </p>
   </div>
@@ -151,6 +151,8 @@
 const CHARACTERS = {
   basic: {
     name: 'Basic',
+    focus: 'All-rounder',
+    attackStyle: 'melee',
     color: '#e94560',
     speed: 3,
     jumpPower: 12,
@@ -163,6 +165,8 @@ const CHARACTERS = {
   },
   ninja: {
     name: 'Ninja',
+    focus: 'Rushdown',
+    attackStyle: 'melee',
     color: '#9b59b6',
     speed: 4.5,
     jumpPower: 14,
@@ -175,6 +179,8 @@ const CHARACTERS = {
   },
   bruiser: {
     name: 'Bruiser',
+    focus: 'Tank',
+    attackStyle: 'melee',
     color: '#e67e22',
     speed: 2,
     jumpPower: 9,
@@ -187,6 +193,8 @@ const CHARACTERS = {
   },
   acrobat: {
     name: 'Acrobat',
+    focus: 'Aerial',
+    attackStyle: 'melee',
     color: '#2ecc71',
     speed: 3.5,
     jumpPower: 16,
@@ -199,6 +207,8 @@ const CHARACTERS = {
   },
   necromancer: {
     name: 'Necromancer',
+    focus: 'Summoner',
+    attackStyle: 'melee',
     color: '#58d68d',
     speed: 2.8,
     jumpPower: 11,
@@ -211,6 +221,8 @@ const CHARACTERS = {
   },
   samurai: {
     name: 'Samurai',
+    focus: 'Melee',
+    attackStyle: 'melee',
     color: '#f1c40f',
     speed: 3.2,
     jumpPower: 12,
@@ -223,6 +235,8 @@ const CHARACTERS = {
   },
   cyborg: {
     name: 'Cyborg',
+    focus: 'Armor',
+    attackStyle: 'melee',
     color: '#00bcd4',
     speed: 2.6,
     jumpPower: 10,
@@ -235,6 +249,8 @@ const CHARACTERS = {
   },
   monk: {
     name: 'Monk',
+    focus: 'Rushdown',
+    attackStyle: 'melee',
     color: '#ff8c42',
     speed: 3.8,
     jumpPower: 15,
@@ -244,6 +260,52 @@ const CHARACTERS = {
     special: 'uppercut',
     specialName: 'Rising Dragon',
     desc: 'Fast strikes that launch opponents into the air.'
+  },
+  ranger: {
+    name: 'Ranger',
+    focus: 'Ranged',
+    attackStyle: 'ranged',
+    color: '#5dade2',
+    speed: 3.4,
+    jumpPower: 12,
+    maxHealth: 80,
+    punchDmg: 5,
+    kickDmg: 7,
+    projectile: 'bullet',
+    secondary: 'spread',
+    special: 'railgun',
+    specialName: 'Rail Shot',
+    desc: 'Ranged-only gunslinger with quick shots and a powerful railgun.'
+  },
+  pyromancer: {
+    name: 'Pyromancer',
+    focus: 'Zoner',
+    attackStyle: 'ranged',
+    color: '#ff6b35',
+    speed: 2.7,
+    jumpPower: 11,
+    maxHealth: 85,
+    punchDmg: 7,
+    kickDmg: 10,
+    projectile: 'firebolt',
+    secondary: 'firewave',
+    special: 'meteor',
+    specialName: 'Meteor',
+    desc: 'Ranged-only fire mage who controls space with meteors.'
+  },
+  medic: {
+    name: 'Medic',
+    focus: 'Support',
+    attackStyle: 'melee',
+    color: '#48c9b0',
+    speed: 3.1,
+    jumpPower: 12,
+    maxHealth: 90,
+    punchDmg: 5,
+    kickDmg: 8,
+    special: 'heal',
+    specialName: 'Field Medic',
+    desc: 'Weak melee attacks, but heals itself and nearby minions.'
   }
 };
 
@@ -321,7 +383,8 @@ function initCharSelect() {
       <canvas class="char-preview" width="60" height="60" data-char="${key}"></canvas>
       <h3 style="color:${char.color}">${char.name}</h3>
       <p>${char.desc}</p>
-      <p style="margin-top:5px;">SPD:${char.speed} | HP:${char.maxHealth} | SPECIAL: ${char.specialName}</p>
+      <p style="margin-top:5px;">FOCUS: ${char.focus} | SPD:${char.speed} | HP:${char.maxHealth}</p>
+      <p>SPECIAL: ${char.specialName}</p>
     `;
     card.addEventListener('click', () => selectCharacter(key));
     charGrid.appendChild(card);
@@ -498,14 +561,26 @@ class Fighter {
     if (!this.canAct()) return;
     this.setState('punch', 15);
     this.attackCooldown = 20;
-    this.checkHit('punch', this.char.punchDmg, 50);
+    if (this.char.attackStyle === 'ranged') {
+      this.fireProjectile(this.char.projectile, this.char.punchDmg, this.charKey === 'ranger' ? 10 : 7, 100);
+    } else {
+      this.checkHit('punch', this.char.punchDmg, 50);
+    }
   }
 
   kick() {
     if (!this.canAct()) return;
     this.setState('kick', 20);
     this.attackCooldown = 30;
-    this.checkHit('kick', this.char.kickDmg, 65);
+    if (this.char.attackStyle === 'ranged') {
+      if (this.char.secondary === 'spread') {
+        this.fireSpread();
+      } else {
+        this.fireProjectile(this.char.secondary, this.char.kickDmg, 6, 110, 20);
+      }
+    } else {
+      this.checkHit('kick', this.char.kickDmg, 65);
+    }
   }
 
   special() {
@@ -538,6 +613,15 @@ class Fighter {
       case 'uppercut':
         this.uppercut();
         break;
+      case 'railgun':
+        this.fireRailgun();
+        break;
+      case 'meteor':
+        this.fireMeteor();
+        break;
+      case 'heal':
+        this.heal();
+        break;
     }
   }
 
@@ -552,6 +636,62 @@ class Fighter {
       type: 'fireball',
       life: 120
     });
+  }
+
+  fireProjectile(type, damage, speed, life, yOffset = 40) {
+    projectiles.push({
+      x: this.x + this.facing * 30,
+      y: this.y - yOffset,
+      vx: this.facing * speed,
+      vy: 0,
+      owner: this,
+      damage,
+      type,
+      life
+    });
+  }
+
+  fireSpread() {
+    for (const offset of [-0.12, 0, 0.12]) {
+      projectiles.push({
+        x: this.x + this.facing * 30,
+        y: this.y - 40,
+        vx: this.facing * 9,
+        vy: offset * 10,
+        owner: this,
+        damage: this.char.kickDmg,
+        type: 'bullet',
+        life: 70
+      });
+    }
+  }
+
+  fireRailgun() {
+    this.fireProjectile('rail', this.char.punchDmg + 13, 14, 80);
+  }
+
+  fireMeteor() {
+    const opp = this === player1 ? player2 : player1;
+    projectiles.push({
+      x: opp ? opp.x : this.x + this.facing * 150,
+      y: 60,
+      vx: 0,
+      vy: 4,
+      owner: this,
+      damage: this.char.kickDmg + 10,
+      type: 'meteor',
+      life: 180
+    });
+  }
+
+  heal() {
+    this.health = Math.min(this.maxHealth, this.health + 20);
+    for (const minion of minions) {
+      if (minion.owner === this && minion.health > 0 && Math.abs(minion.x - this.x) < 150) {
+        minion.health = Math.min(minion.maxHealth, minion.health + 6);
+      }
+    }
+    spawnParticles(this.x, this.y - 40, this.char.color, 12);
   }
 
   teleportStrike() {
@@ -724,7 +864,10 @@ class Fighter {
 
     let leftArm = [0, shoulderY, -11 - walk * 3, shoulderY + 10, -14 - walk * 5, shoulderY + 20];
     let rightArm = [0, shoulderY, 11 + walk * 3, shoulderY + 10, 14 + walk * 5, shoulderY + 20];
-    if (this.state === 'punch') {
+    if (this.state === 'punch' || (this.state === 'kick' && this.char.attackStyle === 'ranged')) {
+      rightArm = [0, shoulderY, 12 + attack * 10, shoulderY - 2, 20 + attack * 20, shoulderY - 2];
+      leftArm = [0, shoulderY, -10, shoulderY + 8, -12, shoulderY + 16];
+    } else if (this.state === 'punch') {
       rightArm = [0, shoulderY, 10 + attack * 12, shoulderY - 2, 14 + attack * 28, shoulderY - 2];
       leftArm = [0, shoulderY, -10, shoulderY + 10, -12, shoulderY + 18];
     } else if (this.state === 'special') {
@@ -747,7 +890,7 @@ class Fighter {
 
     let leftLeg = [0, hipY, -8 - walk * 5, hipY + 13, -10 - walk * 8, hipY + 25];
     let rightLeg = [0, hipY, 8 + walk * 5, hipY + 13, 10 + walk * 8, hipY + 25];
-    if (this.state === 'kick') {
+    if (this.state === 'kick' && this.char.attackStyle !== 'ranged') {
       rightLeg = [0, hipY, 10 + attack * 12, hipY - 2, 14 + attack * 30, hipY - 5];
       leftLeg = [0, hipY, -8, hipY + 13, -8, hipY + 25];
     } else if (airborne) {
@@ -760,10 +903,22 @@ class Fighter {
     limb(leftLeg);
     limb(rightLeg);
 
-    if (this.charKey === 'samurai' && (this.state === 'special' || this.state === 'kick')) {
+    if (this.charKey === 'samurai') {
+      const handX = rightArm[4];
+      const handY = rightArm[5];
+      let swordAngle = -0.75;
+      if (this.state === 'punch') swordAngle = -0.15 + attack * 0.35;
+      else if (this.state === 'kick') swordAngle = -1.1 - attack * 0.45;
+      else if (this.state === 'special') swordAngle = -0.35 - attack * 1.1;
+      else if (this.state === 'hurt') swordAngle = 0.65;
+      const swordLength = 28;
       ctx.strokeStyle = '#f8f9f9';
       ctx.lineWidth = 2;
-      limb([8, shoulderY, 22 + attack * 15, shoulderY - 8, 34 + attack * 20, shoulderY - 12]);
+      limb([
+        handX, handY,
+        handX + Math.cos(swordAngle) * swordLength,
+        handY + Math.sin(swordAngle) * swordLength
+      ]);
     } else if (this.charKey === 'necromancer') {
       ctx.strokeStyle = this.char.color;
       ctx.lineWidth = 2;
@@ -931,35 +1086,53 @@ function drawMinions() {
 function updateProjectiles() {
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
+    if (p.type === 'meteor') p.vy += 0.25;
     p.x += p.vx;
     p.y += p.vy;
     p.life--;
 
-    const target = p.owner === player1 ? player2 : player1;
-    if (target && Math.abs(p.x - target.x) < 25 && Math.abs(p.y - (target.y - 40)) < 40) {
-      if (target.invincible <= 0) {
+    if (p.type === 'meteor' && p.y >= GROUND - 15) {
+      const target = p.owner === player1 ? player2 : player1;
+      if (target && Math.abs(target.x - p.x) < 70 && target.invincible <= 0) {
         target.takeDamage(p.damage, p.owner);
-        spawnParticles(p.x, p.y, '#ff6600', 10);
+      }
+      for (const minion of minions) {
+        if (minion.owner !== p.owner && minion.health > 0 && Math.abs(minion.x - p.x) < 70) {
+          minion.takeDamage(p.damage, p.owner);
+        }
+      }
+      spawnParticles(p.x, GROUND - 10, '#ff6b35', 20);
+      projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (p.type !== 'meteor') {
+      const target = p.owner === player1 ? player2 : player1;
+      if (target && Math.abs(p.x - target.x) < 25 && Math.abs(p.y - (target.y - 40)) < 40) {
+        if (target.invincible <= 0) {
+          target.takeDamage(p.damage, p.owner);
+          spawnParticles(p.x, p.y, '#ff6600', 10);
+          projectiles.splice(i, 1);
+          continue;
+        }
+      }
+
+      let hitMinion = false;
+      for (const minion of minions) {
+        if (minion.owner !== p.owner && minion.health > 0 &&
+            Math.abs(p.x - minion.x) < 20 && Math.abs(p.y - (minion.y - 25)) < 35) {
+          minion.takeDamage(p.damage, p.owner);
+          hitMinion = true;
+          break;
+        }
+      }
+      if (hitMinion) {
         projectiles.splice(i, 1);
         continue;
       }
     }
 
-    let hitMinion = false;
-    for (const minion of minions) {
-      if (minion.owner !== p.owner && minion.health > 0 &&
-          Math.abs(p.x - minion.x) < 20 && Math.abs(p.y - (minion.y - 25)) < 35) {
-        minion.takeDamage(p.damage, p.owner);
-        hitMinion = true;
-        break;
-      }
-    }
-    if (hitMinion) {
-      projectiles.splice(i, 1);
-      continue;
-    }
-
-    if (p.life <= 0 || p.x < 0 || p.x > W) {
+    if (p.life <= 0 || p.x < 0 || p.x > W || p.y > H) {
       projectiles.splice(i, 1);
     }
   }
@@ -967,20 +1140,31 @@ function updateProjectiles() {
 
 function drawProjectiles() {
   for (const p of projectiles) {
-    if (p.type === 'fireball') {
-      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 15);
+    if (['fireball', 'firebolt', 'firewave', 'meteor'].includes(p.type)) {
+      const radius = p.type === 'meteor' ? 18 : p.type === 'firewave' ? 12 : p.type === 'firebolt' ? 8 : 15;
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
       grad.addColorStop(0, '#ffff00');
-      grad.addColorStop(0.5, '#ff6600');
+      grad.addColorStop(0.5, p.type === 'firebolt' || p.type === 'firewave' ? '#ff6b35' : '#ff6600');
       grad.addColorStop(1, 'rgba(255,0,0,0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.type === 'shockwave') {
       ctx.strokeStyle = '#00bcd4';
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 18, Math.PI, 0);
+      ctx.stroke();
+    } else if (p.type === 'bullet') {
+      ctx.fillStyle = '#5dade2';
+      ctx.fillRect(p.x - 4, p.y - 2, 8, 4);
+    } else if (p.type === 'rail') {
+      ctx.strokeStyle = '#5dade2';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(p.x - p.vx * 2, p.y);
+      ctx.lineTo(p.x + p.vx * 2, p.y);
       ctx.stroke();
     }
   }
@@ -996,20 +1180,31 @@ function updateAI() {
   aiState.timer--;
   const dist = Math.abs(opp.x - ai.x);
   const dirToOpp = opp.x > ai.x ? 1 : -1;
-  const rangedSpecial = ['fireball', 'shockwave', 'summon'].includes(ai.char.special);
+  const rangedFighter = ai.char.attackStyle === 'ranged';
+  const rangedSpecial = rangedFighter || ['fireball', 'shockwave', 'summon', 'railgun', 'meteor'].includes(ai.char.special);
 
   if (aiState.timer <= 0) {
     aiState.timer = 20 + Math.random() * 40;
     const rand = Math.random();
 
-    if (dist > 200) {
-      if (rangedSpecial && rand < 0.3 && ai.canAct()) {
+    if (ai.char.special === 'heal' && ai.health < ai.maxHealth * 0.55 && ai.canAct()) {
+      ai.special();
+    } else if (dist > 200) {
+      if (rangedFighter && ai.canAct()) {
+        if (rand < 0.25) ai.special();
+        else if (rand < 0.55) ai.kick();
+        else ai.punch();
+      } else if (rangedSpecial && rand < 0.3 && ai.canAct()) {
         ai.special();
       } else {
         ai.move(dirToOpp);
       }
     } else if (dist > 80) {
-      if (rand < 0.4) {
+      if (rangedFighter && ai.canAct() && rand < 0.65) {
+        if (rand < 0.2) ai.special();
+        else if (rand < 0.4) ai.kick();
+        else ai.punch();
+      } else if (rand < 0.4) {
         ai.move(dirToOpp);
       } else if (rand < 0.6 && ai.canAct()) {
         ai.jump();
