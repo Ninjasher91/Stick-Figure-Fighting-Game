@@ -298,15 +298,21 @@ class Fighter {
 
   update() {
     this.animFrame += 0.2;
-    if (this.stateTimer > 0) this.stateTimer--;
+    if (this.stateTimer > 0) {
+      this.stateTimer--;
+      if (this.stateTimer === 0 && ['punch', 'kick', 'special', 'hurt', 'crouch'].includes(this.state)) {
+        this.state = 'idle';
+      }
+    }
     if (this.attackCooldown > 0) this.attackCooldown--;
     if (this.invincible > 0) this.invincible--;
+
+    this.x += this.vx;
 
     // Gravity
     if (!this.onGround) {
       this.vy += 0.6;
       this.y += this.vy;
-      this.x += this.vx;
       if (this.y >= GROUND) {
         this.y = GROUND;
         this.vy = 0;
@@ -890,7 +896,7 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
   keys[e.key.toLowerCase()] = false;
-  if (gameState === 'fight' && player1 && player1.state === 'walk') {
+  if (gameState === 'fight' && player1 && player1.state === 'walk' && !keys['a'] && !keys['d']) {
     player1.state = 'idle';
     player1.vx = 0;
   }
