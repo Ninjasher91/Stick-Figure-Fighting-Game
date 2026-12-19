@@ -15,11 +15,15 @@ A 2D browser-based pixel stick figure fighting game built with HTML5 Canvas.
   - 🥋 **Monk** — rushdown specialist with a launching uppercut
   - 🔫 **Ranger** — ranged-only gunslinger with spread shots and a railgun
   - 🔥 **Pyromancer** — ranged-only zoner with fire bolts and meteors
-  - 🩹 **Medic** — support fighter who heals itself and nearby minions
+  - 🩹 **Medic** — support fighter who heals itself, allies, and nearby minions
+- **Three battle modes**:
+  - **1v1 Duel** — choose your opponent
+  - **Free-for-All** — 2–6 independent fighters with randomized opponents
+  - **Team Battle** — 2v2 or 3v3 with selectable teammates and opponent rosters; teammates are AI-controlled
+- **AI settings**: Easy, Normal, and Hard difficulty, plus an adaptive AI toggle that adjusts aggression from health and round performance
 - **4 selectable arenas**: Neon Dojo, Sunken Crypt, Neon City, and Sunset Arena
 - **Skeleton minions** with 12 health; normal attacks defeat them in two hits
-- **AI opponent** with randomized character selection and archetype-aware attacks
-- **Best of 3 rounds** with health bars and round timer
+- **Best of 3 rounds** with elimination, team victory, free-for-all victory, and timeout health comparison
 - **Procedural joint-based animation** for idle breathing, walking, jumping, crouching, attacks, hurt reactions, and special moves
 - **Particle effects** for hits and special moves
 
@@ -41,9 +45,9 @@ Open `index.html` in any modern web browser. No server or build step required.
 
 ### Game Flow
 
-1. Select your fighter and arena on the character select screen
-2. Fight the CPU in best-of-3 rounds
-3. Reduce opponent's health to zero or have more health when the timer expires
+1. Choose a battle mode, your fighter, opponents or team rosters, arena, and AI settings
+2. Team roster picks use Ctrl/Cmd-click for multiple selections
+3. Fight in best-of-3 rounds; the last living fighter or team wins each round
 4. First to win 2 rounds wins the match
 
 ## Tech
