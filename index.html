@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stick Figure Fighting Game</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a2e;
+    color: #eee;
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  #game-container {
+    text-align: center;
+  }
+  canvas {
+    background: #0f0f1a;
+    border: 3px solid #444;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  #ui {
+    margin-top: 10px;
+    font-size: 14px;
+    color: #888;
+  }
+  .screen {
+    display: none;
+  }
+  .screen.active {
+    display: block;
+  }
+  #char-select {
+    background: #0f0f1a;
+    border: 3px solid #444;
+    padding: 30px;
+    min-width: 600px;
+  }
+  #char-select h1 {
+    color: #e94560;
+    margin-bottom: 20px;
+    text-shadow: 2px 2px 0 #000;
+  }
+  .char-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 15px;
+    margin: 20px 0;
+  }
+  .char-card {
+    background: #16213e;
+    border: 2px solid #444;
+    padding: 15px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .char-card:hover {
+    border-color: #e94560;
+    transform: scale(1.02);
+  }
+  .char-card.selected {
+    border-color: #0f3460;
+    background: #1a2a4a;
+  }
+  .char-card h3 {
+    color: #e94560;
+    margin-bottom: 5px;
+  }
+  .char-card p {
+    font-size: 12px;
+    color: #aaa;
+  }
+  .char-preview {
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 10px;
+    background: #0f0f1a;
+    border: 1px solid #333;
+  }
+  .btn {
+    background: #e94560;
+    color: white;
+    border: none;
+    padding: 12px 30px;
+    font-family: inherit;
+    font-size: 16px;
+    cursor: pointer;
+    margin-top: 15px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+  }
+  .btn:hover {
+    background: #ff6b81;
+  }
+  .btn:disabled {
+    background: #444;
+    cursor: not-allowed;
+  }
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <!-- Character Select Screen -->
+  <div id="char-select" class="screen active">
+    <h1>🎬 STICK FIGURE FIGHTER 🎬</h1>
+    <p style="color:#888; margin-bottom:20px;">Choose your fighter — Player 1 vs CPU</p>
+    <div class="char-grid" id="char-grid"></div>
+    <button class="btn" id="start-btn" disabled>FIGHT!</button>
+    <p style="margin-top:15px; font-size:12px; color:#666;">
+      P1: A/D move · W jump · S crouch · F punch · G kick · H special<br>
+      First to 2 rounds wins
+    </p>
+  </div>
+
+  <!-- Game Screen -->
+  <div id="game-screen" class="screen">
+    <canvas id="game-canvas" width="800" height="450"></canvas>
+    <div id="ui">Press ESC to return to character select</div>
+  </div>
+</div>
+
+<script>
+// ==================== CHARACTER DEFINITIONS ====================
+const CHARACTERS = {
+  basic: {
+    name: 'Basic',
+    color: '#e94560',
+    speed: 3,
+    jumpPower: 12,
+    maxHealth: 100,
+    punchDmg: 8,
+    kickDmg: 12,
+    special: 'fireball',
+    specialName: 'Fireball',
+    desc: 'Balanced all-rounder with a fire projectile.'
+  },
+  ninja: {
+    name: 'Ninja',
+    color: '#9b59b6',
+    speed: 4.5,
+    jumpPower: 14,
+    maxHealth: 85,
+    punchDmg: 6,
+    kickDmg: 9,
+    special: 'teleport',
+    specialName: 'Shadow Dash',
+    desc: 'Fast and agile. Teleports behind opponents.'
+  },
+  bruiser: {
+    name: 'Bruiser',
+    color: '#e67e22',
+    speed: 2,
+    jumpPower: 9,
+    maxHealth: 130,
+    punchDmg: 14,
+    kickDmg: 20,
+    special: 'grab',
+    specialName: 'Power Grab',
+    desc: 'Slow tank with devastating close-range attacks.'
+  },
+  acrobat: {
+    name: 'Acrobat',
+    color: '#2ecc71',
+    speed: 3.5,
+    jumpPower: 16,
+    maxHealth: 90,
+    punchDmg: 7,
+    kickDmg: 11,
+    special: 'doublejump',
+    specialName: 'Sky Kick',
+    desc: 'Aerial specialist with double jump and flip kicks.'
+  }
+};
+
+// ==================== GAME STATE ====================
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const W = canvas.width;
+const H = canvas.height;
+const GROUND = H - 60;
+
+let gameState = 'select'; // select, fight, roundEnd, gameEnd
+let selectedChar = null;
+let player1 = null;
+let player2 = null;
+let projectiles = [];
+let particles = [];
+let round = 1;
+let winsP1 = 0;
+let winsP2 = 0;
+let roundTimer = 99;
+let lastTime = 0;
+let keys = {};
+let aiState = { action: 'idle', timer: 0 };
+
+// ==================== CHARACTER SELECT UI ====================
+const charGrid = document.getElementById('char-grid');
+const startBtn = document.getElementById('start-btn');
+
+function initCharSelect() {
+  charGrid.innerHTML = '';
+  for (const [key, char] of Object.entries(CHARACTERS)) {
+    const card = document.createElement('div');
+    card.className = 'char-card';
+    card.dataset.char = key;
+    card.innerHTML = `
+      <canvas class="char-preview" width="60" height="60" data-char="${key}"></canvas>
+      <h3 style="color:${char.color}">${char.name}</h3>
+      <p>${char.desc}</p>
+      <p style="margin-top:5px;">SPD:${char.speed} | HP:${char.maxHealth} | SPECIAL: ${char.specialName}</p>
+    `;
+    card.addEventListener('click', () => selectCharacter(key));
+    charGrid.appendChild(card);
+  }
+  // Draw previews
+  document.querySelectorAll('.char-preview').forEach(c => {
+    drawCharPreview(c, c.dataset.char);
+  });
+}
+
+function selectCharacter(key) {
+  selectedChar = key;
+  document.querySelectorAll('.char-card').forEach(c => {
+    c.classList.toggle('selected', c.dataset.char === key);
+  });
+  startBtn.disabled = false;
+}
+
+function drawCharPreview(canvasEl, charKey) {
+  const c = canvasEl.getContext('2d');
+  const char = CHARACTERS[charKey];
+  c.fillStyle = '#0f0f1a';
+  c.fillRect(0, 0, 60, 60);
+  c.strokeStyle = char.color;
+  c.lineWidth = 2;
+  c.beginPath();
+  // Head
+  c.arc(30, 15, 5, 0, Math.PI * 2);
+  c.stroke();
+  // Body
+  c.beginPath();
+  c.moveTo(30, 20);
+  c.lineTo(30, 35);
+  c.stroke();
+  // Arms
+  c.beginPath();
+  c.moveTo(30, 25);
+  c.lineTo(20, 32);
+  c.moveTo(30, 25);
+  c.lineTo(40, 32);
+  c.stroke();
+  // Legs
+  c.beginPath();
+  c.moveTo(30, 35);
+  c.lineTo(22, 50);
+  c.moveTo(30, 35);
+  c.lineTo(38, 50);
+  c.stroke();
+}
+
+startBtn.addEventListener('click', () => {
+  if (selectedChar) startGame();
+});
+
+// ==================== PLAYER CLASS ====================
+class Fighter {
+  constructor(charKey, x, facing, isAI) {
+    const char = CHARACTERS[charKey];
+    this.charKey = charKey;
+    this.char = char;
+    this.x = x;
+    this.y = GROUND;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = facing; // 1 = right, -1 = left
+    this.isAI = isAI;
+    this.health = char.maxHealth;
+    this.maxHealth = char.maxHealth;
+    this.onGround = true;
+    this.jumpsLeft = charKey === 'acrobat' ? 2 : 1;
+    this.state = 'idle'; // idle, walk, jump, punch, kick, special, hurt, crouch
+    this.stateTimer = 0;
+    this.attackCooldown = 0;
+    this.invincible = 0;
+    this.comboCount = 0;
+    this.animFrame = 0;
+  }
+
+  update() {
+    this.animFrame += 0.2;
+    if (this.stateTimer > 0) this.stateTimer--;
+    if (this.attackCooldown > 0) this.attackCooldown--;
+    if (this.invincible > 0) this.invincible--;
+
+    // Gravity
+    if (!this.onGround) {
+      this.vy += 0.6;
+      this.y += this.vy;
+      this.x += this.vx;
+      if (this.y >= GROUND) {
+        this.y = GROUND;
+        this.vy = 0;
+        this.onGround = true;
+        this.jumpsLeft = this.charKey === 'acrobat' ? 2 : 1;
+        if (this.state === 'jump') this.state = 'idle';
+      }
+    }
+
+    // Friction
+    if (this.onGround && this.state !== 'walk') {
+      this.vx *= 0.8;
+      if (Math.abs(this.vx) < 0.1) this.vx = 0;
+    }
+
+    // Boundaries
+    this.x = Math.max(30, Math.min(W - 30, this.x));
+
+    // Update facing based on position
+    const opponent = this === player1 ? player2 : player1;
+    if (opponent && this.state !== 'punch' && this.state !== 'kick' && this.state !== 'special') {
+      this.facing = opponent.x > this.x ? 1 : -1;
+    }
+  }
+
+  canAct() {
+    return this.stateTimer <= 0 && this.attackCooldown <= 0 &&
+           (this.state === 'idle' || this.state === 'walk' || this.state === 'crouch' || this.state === 'jump');
+  }
+
+  jump() {
+    if (this.jumpsLeft > 0 && (this.onGround || this.charKey === 'acrobat')) {
+      this.vy = -this.char.jumpPower;
+      this.onGround = false;
+      this.jumpsLeft--;
+      this.state = 'jump';
+      this.vx = 0;
+    }
+  }
+
+  move(dir) {
+    if (!this.canAct()) return;
+    if (this.onGround) {
+      this.vx = dir * this.char.speed;
+      this.state = 'walk';
+      this.stateTimer = 2;
+    } else {
+      this.vx = dir * this.char.speed * 0.7;
+    }
+  }
+
+  crouch() {
+    if (this.canAct() && this.onGround) {
+      this.state = 'crouch';
+      this.stateTimer = 10;
+    }
+  }
+
+  punch() {
+    if (!this.canAct()) return;
+    this.state = 'punch';
+    this.stateTimer = 15;
+    this.attackCooldown = 20;
+    this.checkHit('punch', this.char.punchDmg, 50);
+  }
+
+  kick() {
+    if (!this.canAct()) return;
+    this.state = 'kick';
+    this.stateTimer = 20;
+    this.attackCooldown = 30;
+    this.checkHit('kick', this.char.kickDmg, 65);
+  }
+
+  special() {
+    if (!this.canAct()) return;
+    this.state = 'special';
+    this.stateTimer = 25;
+    this.attackCooldown = 60;
+
+    switch (this.char.special) {
+      case 'fireball':
+        this.throwFireball();
+        break;
+      case 'teleport':
+        this.teleportStrike();
+        break;
+      case 'grab':
+        this.powerGrab();
+        break;
+      case 'doublejump':
+        this.skyKick();
+        break;
+    }
+  }
+
+  throwFireball() {
+    projectiles.push({
+      x: this.x + this.facing * 30,
+      y: this.y - 40,
+      vx: this.facing * 8,
+      vy: 0,
+      owner: this,
+      damage: 15,
+      type: 'fireball',
+      life: 120
+    });
+  }
+
+  teleportStrike() {
+    const opp = this === player1 ? player2 : player1;
+    // Teleport behind opponent
+    this.x = opp.x - opp.facing * 40;
+    this.facing = opp.x > this.x ? 1 : -1;
+    this.invincible = 15;
+    // Immediate strike
+    setTimeout(() => {
+      if (gameState === 'fight') {
+        this.checkHit('kick', this.char.kickDmg + 5, 60);
+        spawnParticles(this.x, this.y - 40, this.char.color, 10);
+      }
+    }, 100);
+  }
+
+  powerGrab() {
+    const opp = this === player1 ? player2 : player1;
+    const dist = Math.abs(opp.x - this.x);
+    if (dist < 70 && opp.onGround) {
+      const dmg = this.char.punchDmg + 15;
+      opp.takeDamage(dmg, this);
+      opp.vx = this.facing * 6;
+      opp.vy = -8;
+      opp.onGround = false;
+      spawnParticles(opp.x, opp.y - 40, '#ff0000', 15);
+    }
+  }
+
+  skyKick() {
+    if (this.onGround) this.jump();
+    setTimeout(() => {
+      if (!this.onGround && gameState === 'fight') {
+        this.vy = -5;
+        this.checkHit('kick', this.char.kickDmg + 8, 70);
+      }
+    }, 200);
+  }
+
+  checkHit(type, damage, range) {
+    const opp = this === player1 ? player2 : player1;
+    if (!opp) return;
+    const dist = Math.abs(opp.x - this.x);
+    const facingCorrect = (opp.x - this.x) * this.facing > 0;
+    const vertClose = Math.abs(opp.y - this.y) < 60;
+
+    if (dist < range && facingCorrect && vertClose && opp.invincible <= 0) {
+      opp.takeDamage(damage, this);
+      spawnParticles(opp.x, opp.y - 40, '#ffff00', 8);
+    }
+  }
+
+  takeDamage(dmg, attacker) {
+    this.health = Math.max(0, this.health - dmg);
+    this.state = 'hurt';
+    this.stateTimer = 20;
+    this.invincible = 30;
+    this.vx = (attacker ? attacker.facing : 1) * 4;
+    if (this.health <= 0 && gameState === 'fight') {
+      endRound(this === player1 ? 2 : 1);
+    }
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.scale(this.facing, 1);
+    ctx.strokeStyle = this.invincible > 0 && Math.floor(this.invincible / 3) % 2 === 0 ? '#fff' : this.char.color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+
+    const t = this.animFrame;
+    let bodyLean = 0;
+    let armAngle = 0;
+    let legSpread = 0;
+
+    switch (this.state) {
+      case 'walk':
+        bodyLean = Math.sin(t * 4) * 0.1;
+        legSpread = Math.sin(t * 4) * 8;
+        break;
+      case 'punch':
+        armAngle = -Math.PI / 2;
+        bodyLean = 0.2;
+        break;
+      case 'kick':
+        legSpread = 15;
+        bodyLean = -0.15;
+        break;
+      case 'hurt':
+        bodyLean = -0.3;
+        break;
+      case 'crouch':
+        bodyLean = 0.4;
+        break;
+      case 'special':
+        bodyLean = 0.3;
+        armAngle = -Math.PI / 3;
+        break;
+    }
+
+    ctx.rotate(bodyLean * this.facing);
+
+    const crouchOffset = this.state === 'crouch' ? 15 : 0;
+    const headY = -55 + crouchOffset;
+    const bodyTopY = -48 + crouchOffset;
+    const bodyBotY = -25 + crouchOffset;
+
+    // Head
+    ctx.beginPath();
+    ctx.arc(0, headY, 8, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Body
+    ctx.beginPath();
+    ctx.moveTo(0, bodyTopY);
+    ctx.lineTo(0, bodyBotY);
+    ctx.stroke();
+
+    // Arms
+    const shoulderY = bodyTopY + 5;
+    if (this.state === 'punch') {
+      ctx.beginPath();
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(25, shoulderY);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(-10, shoulderY + 10);
+      ctx.stroke();
+    } else if (this.state === 'special' && this.char.special === 'fireball') {
+      ctx.beginPath();
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(20, shoulderY - 5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(20, shoulderY + 5);
+      ctx.stroke();
+    } else {
+      const armSwing = this.state === 'walk' ? Math.sin(t * 4) * 5 : 0;
+      ctx.beginPath();
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(12 + armSwing, shoulderY + 12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(-12 - armSwing, shoulderY + 12);
+      ctx.stroke();
+    }
+
+    // Legs
+    const hipY = bodyBotY;
+    if (this.state === 'kick') {
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(30, hipY - 5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-8, hipY + 20);
+      ctx.stroke();
+    } else if (!this.onGround) {
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(10, hipY + 15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-10, hipY + 15);
+      ctx.stroke();
+    } else {
+      const legSwing = this.state === 'walk' ? legSpread : 0;
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(8 + legSwing, hipY + 25);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-8 - legSwing, hipY + 25);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Health bar above head
+    const barWidth = 50;
+    const barHeight = 5;
+    const healthPercent = this.health / this.maxHealth;
+    ctx.fillStyle = '#333';
+    ctx.fillRect(this.x - barWidth / 2, this.y - 80, barWidth, barHeight);
+    ctx.fillStyle = healthPercent > 0.5 ? '#0f0' : healthPercent > 0.25 ? '#ff0' : '#f00';
+    ctx.fillRect(this.x - barWidth / 2, this.y - 80, barWidth * healthPercent, barHeight);
+  }
+}
+
+// ==================== PARTICLES ====================
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 8,
+      vy: (Math.random() - 0.5) * 8 - 2,
+      life: 30 + Math.random() * 20,
+      color,
+      size: 2 + Math.random() * 3
+    });
+  }
+}
+
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.3;
+    p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.globalAlpha = p.life / 50;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ==================== PROJECTILES ====================
+function updateProjectiles() {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+
+    // Hit detection
+    const target = p.owner === player1 ? player2 : player1;
+    if (target && Math.abs(p.x - target.x) < 25 && Math.abs(p.y - (target.y - 40)) < 40) {
+      if (target.invincible <= 0) {
+        target.takeDamage(p.damage, p.owner);
+        spawnParticles(p.x, p.y, '#ff6600', 10);
+        projectiles.splice(i, 1);
+        continue;
+      }
+    }
+
+    if (p.life <= 0 || p.x < 0 || p.x > W) {
+      projectiles.splice(i, 1);
+    }
+  }
+}
+
+function drawProjectiles() {
+  for (const p of projectiles) {
+    if (p.type === 'fireball') {
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 15);
+      grad.addColorStop(0, '#ffff00');
+      grad.addColorStop(0.5, '#ff6600');
+      grad.addColorStop(1, 'rgba(255,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// ==================== AI ====================
+function updateAI() {
+  if (!player2 || !player2.isAI) return;
+  const ai = player2;
+  const opp = player1;
+  if (!opp) return;
+
+  aiState.timer--;
+  const dist = Math.abs(opp.x - ai.x);
+  const dirToOpp = opp.x > ai.x ? 1 : -1;
+
+  if (aiState.timer <= 0) {
+    aiState.timer = 20 + Math.random() * 40;
+    const rand = Math.random();
+
+    if (dist > 200) {
+      // Far away - approach or projectile
+      if (ai.char.special === 'fireball' && rand < 0.3 && ai.canAct()) {
+        ai.special();
+      } else {
+        ai.move(dirToOpp);
+      }
+    } else if (dist > 80) {
+      // Medium range
+      if (rand < 0.4) {
+        ai.move(dirToOpp);
+      } else if (rand < 0.6 && ai.canAct()) {
+        ai.jump();
+      } else if (ai.char.special === 'fireball' && rand < 0.8 && ai.canAct()) {
+        ai.special();
+      }
+    } else {
+      // Close range - attack!
+      if (rand < 0.35 && ai.canAct()) {
+        ai.punch();
+      } else if (rand < 0.6 && ai.canAct()) {
+        ai.kick();
+      } else if (rand < 0.75 && ai.canAct()) {
+        ai.special();
+      } else if (rand < 0.85) {
+        ai.move(-dirToOpp); // retreat
+      }
+    }
+
+    // Defensive jump occasionally
+    if (opp.state === 'punch' || opp.state === 'kick') {
+      if (Math.random() < 0.3 && ai.onGround) ai.jump();
+    }
+  }
+
+  // Continuous movement toward player if idle
+  if (ai.state === 'idle' && dist > 60) {
+    ai.move(dirToOpp);
+  }
+}
+
+// ==================== GAME FLOW ====================
+function startGame() {
+  document.getElementById('char-select').classList.remove('active');
+  document.getElementById('game-screen').classList.add('active');
+  gameState = 'fight';
+  round = 1;
+  winsP1 = 0;
+  winsP2 = 0;
+  startRound();
+  requestAnimationFrame(gameLoop);
+}
+
+function startRound() {
+  player1 = new Fighter(selectedChar, 200, 1, false);
+  // AI plays a random different character
+  const charKeys = Object.keys(CHARACTERS).filter(k => k !== selectedChar);
+  const aiChar = charKeys[Math.floor(Math.random() * charKeys.length)];
+  player2 = new Fighter(aiChar, W - 200, -1, true);
+  projectiles = [];
+  particles = [];
+  roundTimer = 99;
+  gameState = 'fight';
+}
+
+function endRound(winner) {
+  gameState = 'roundEnd';
+  if (winner === 1) winsP1++;
+  else winsP2++;
+
+  setTimeout(() => {
+    if (winsP1 >= 2 || winsP2 >= 2) {
+      gameState = 'gameEnd';
+    } else {
+      round++;
+      startRound();
+    }
+  }, 2000);
+}
+
+function drawHUD() {
+  // Player 1 health bar (top left)
+  ctx.fillStyle = '#333';
+  ctx.fillRect(20, 20, 300, 25);
+  const p1Percent = player1.health / player1.maxHealth;
+  ctx.fillStyle = p1Percent > 0.5 ? '#0f0' : p1Percent > 0.25 ? '#ff0' : '#f00';
+  ctx.fillRect(20, 20, 300 * p1Percent, 25);
+  ctx.fillStyle = '#fff';
+  ctx.font = '16px monospace';
+  ctx.fillText(player1.char.name, 25, 40);
+
+  // Player 2 health bar (top right)
+  ctx.fillStyle = '#333';
+  ctx.fillRect(W - 320, 20, 300, 25);
+  const p2Percent = player2.health / player2.maxHealth;
+  ctx.fillStyle = p2Percent > 0.5 ? '#0f0' : p2Percent > 0.25 ? '#ff0' : '#f00';
+  ctx.fillRect(W - 320 + 300 * (1 - p2Percent), 20, 300 * p2Percent, 25);
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'right';
+  ctx.fillText(player2.char.name + ' (CPU)', W - 25, 40);
+  ctx.textAlign = 'left';
+
+  // Round timer
+  ctx.fillStyle = '#000';
+  ctx.fillRect(W / 2 - 40, 15, 80, 40);
+  ctx.fillStyle = roundTimer <= 10 ? '#f00' : '#fff';
+  ctx.font = 'bold 28px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(roundTimer, W / 2, 45);
+  ctx.textAlign = 'left';
+
+  // Round wins
+  ctx.font = '14px monospace';
+  ctx.fillStyle = '#e94560';
+  ctx.fillText('P1: ' + '●'.repeat(winsP1) + '○'.repeat(2 - winsP1), 20, 60);
+  ctx.textAlign = 'right';
+  ctx.fillText('CPU: ' + '●'.repeat(winsP2) + '○'.repeat(2 - winsP2), W - 20, 60);
+  ctx.textAlign = 'left';
+
+  // Round number
+  ctx.fillStyle = '#888';
+  ctx.font = '12px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('ROUND ' + round, W / 2, 70);
+  ctx.textAlign = 'left';
+}
+
+function drawBackground() {
+  // Sky gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#1a1a2e');
+  grad.addColorStop(1, '#16213e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Ground
+  ctx.fillStyle = '#2d2d44';
+  ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.strokeStyle = '#444';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND);
+  ctx.lineTo(W, GROUND);
+  ctx.stroke();
+
+  // Simple parallax buildings silhouette
+  ctx.fillStyle = '#0f0f1a';
+  for (let i = 0; i < 10; i++) {
+    const bw = 40 + (i * 13) % 30;
+    const bh = 60 + (i * 37) % 80;
+    ctx.fillRect(i * 85, GROUND - bh, bw, bh);
+  }
+}
+
+function drawAnnouncer(text, color) {
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.fillRect(0, H / 2 - 50, W, 100);
+  ctx.fillStyle = color;
+  ctx.font = 'bold 48px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, W / 2, H / 2 + 15);
+  ctx.textAlign = 'left';
+}
+
+// ==================== INPUT ====================
+window.addEventListener('keydown', (e) => {
+  keys[e.key.toLowerCase()] = true;
+
+  if (e.key === 'Escape' && gameState !== 'select') {
+    gameState = 'select';
+    document.getElementById('game-screen').classList.remove('active');
+    document.getElementById('char-select').classList.add('active');
+    return;
+  }
+
+  if (gameState !== 'fight' || !player1) return;
+
+  switch (e.key.toLowerCase()) {
+    case 'a': player1.move(-1); break;
+    case 'd': player1.move(1); break;
+    case 'w': player1.jump(); break;
+    case 's': player1.crouch(); break;
+    case 'f': player1.punch(); break;
+    case 'g': player1.kick(); break;
+    case 'h': player1.special(); break;
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.key.toLowerCase()] = false;
+  if (gameState === 'fight' && player1 && player1.state === 'walk') {
+    player1.state = 'idle';
+    player1.vx = 0;
+  }
+});
+
+// ==================== MAIN LOOP ====================
+function gameLoop(timestamp) {
+  if (gameState === 'select') return;
+
+  const delta = timestamp - lastTime;
+  lastTime = timestamp;
+
+  if (gameState === 'fight') {
+    // Update
+    player1.update();
+    player2.update();
+    updateAI();
+    updateProjectiles();
+    updateParticles();
+
+    // Timer
+    if (Math.floor(timestamp / 1000) !== Math.floor((timestamp - delta) / 1000)) {
+      roundTimer--;
+      if (roundTimer <= 0) {
+        // Time out - higher health wins
+        if (player1.health > player2.health) endRound(1);
+        else if (player2.health > player1.health) endRound(2);
+        else endRound(Math.random() < 0.5 ? 1 : 2);
+      }
+    }
+  }
+
+  // Draw
+  drawBackground();
+
+  if (player1) player1.draw();
+  if (player2) player2.draw();
+  drawProjectiles();
+  drawParticles();
+
+  if (player1 && player2) drawHUD();
+
+  if (gameState === 'roundEnd') {
+    const winner = winsP1 > winsP2 || (winsP1 === winsP2 && player1.health > player2.health) ? 'PLAYER 1' : 'CPU';
+    drawAnnouncer('K.O.!', '#e94560');
+  } else if (gameState === 'gameEnd') {
+    const winner = winsP1 >= 2 ? 'PLAYER 1 WINS!' : 'CPU WINS!';
+    drawAnnouncer(winner, winsP1 >= 2 ? '#0f0' : '#f00');
+    setTimeout(() => {
+      gameState = 'select';
+      document.getElementById('game-screen').classList.remove('active');
+      document.getElementById('char-select').classList.add('active');
+    }, 3000);
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ==================== INIT ====================
+initCharSelect();
+</script>
+</body>
+</html>
