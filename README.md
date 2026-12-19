@@ -15,7 +15,7 @@ A 2D browser-based pixel stick figure fighting game built with HTML5 Canvas.
   - 🥋 **Monk** — rushdown specialist with a launching uppercut
   - 🔫 **Ranger** — ranged-only gunslinger with spread shots and a railgun
   - 🔥 **Pyromancer** — ranged-only zoner with fire bolts and meteors
-  - 🩹 **Medic** — support fighter who heals itself, allies, and nearby minions
+  - 🩹 **Medic** — support fighter who heals itself, allies, and nearby minions, with a cooldown and post-damage healing lockout
 - **Three battle modes**:
   - **1v1 Duel** — choose your opponent
   - **Free-for-All** — 2–6 independent fighters with randomized opponents
@@ -46,7 +46,7 @@ Open `index.html` in any modern web browser. No server or build step required.
 ### Game Flow
 
 1. Choose a battle mode, your fighter, opponents or team rosters, arena, and AI settings
-2. Team roster picks use Ctrl/Cmd-click for multiple selections
+2. Choose one fighter for each team roster slot; duplicate fighters within a roster are not allowed
 3. Fight in best-of-3 rounds; the last living fighter or team wins each round
 4. First to win 2 rounds wins the match
 
